@@ -1,0 +1,35 @@
+name: Windows native build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - platform: x64
+            rid: win-x64
+          - platform: ARM64
+            rid: win-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: microsoft/setup-msbuild@v2
+      - name: Restore and build WinUI
+        shell: pwsh
+        run: msbuild Coneale.Tasks.csproj /restore /t:Build /p:Configuration=Release /p:Platform=${{ matrix.platform }} /p:RuntimeIdentifier=${{ matrix.rid }}
+      - name: Publish native unpackaged application
+        shell: pwsh
+        run: msbuild Coneale.Tasks.csproj /t:Publish /p:Configuration=Release /p:Platform=${{ matrix.platform }} /p:RuntimeIdentifier=${{ matrix.rid }} /p:SelfContained=true /p:PublishDir="$pwd/artifacts/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Coneale-Tasks-Windows-${{ matrix.platform }}
+          path: artifacts/
+          if-no-files-found: error
