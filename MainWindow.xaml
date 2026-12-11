@@ -6,7 +6,7 @@
    <StackPanel Spacing="16"><TextBlock Text="Coneale Tasks" Style="{StaticResource TitleLargeTextBlockStyle}"/><TextBlock Text="Connect your self-hosted workspace" Style="{StaticResource SubtitleTextBlockStyle}"/><TextBlock Text="Create a Windows device key in your web workspace under Settings → Connected assistants. Your AI configuration and tasks stay on the server." TextWrapping="Wrap"/>
     <TextBox x:Name="Server" Header="Workspace HTTPS URL" PlaceholderText="https://your-workspace.example"/>
     <PasswordBox x:Name="DeviceKey" Header="Device key" PlaceholderText="ct_…"/>
-    <Button x:Name="Connect" Content="Connect workspace" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="Connect_Click"/>
+    <Button x:Name="ConnectButton" Content="Connect workspace" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="Connect_Click"/>
    </StackPanel>
   </Grid>
   <NavigationView x:Name="Nav" Grid.Row="1" Visibility="Collapsed" PaneDisplayMode="Left" OpenPaneLength="230" IsBackButtonVisible="Collapsed" IsSettingsVisible="True" IsPaneToggleButtonVisible="True" SelectionChanged="NavigationChanged">
@@ -30,7 +30,7 @@
      <Grid x:Name="TaskToolbar" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox x:Name="Search" PlaceholderText="Search tasks" TextChanged="SearchChanged"/><Button Grid.Column="1" Content="＋ New task" Style="{StaticResource AccentButtonStyle}" Click="New_Click"/></Grid>
     </StackPanel>
     <Grid Grid.Row="1" Margin="0,16,0,0" x:Name="Board" ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-     <ScrollViewer><StackPanel x:Name="Rows" Spacing="6"/></ScrollViewer>
+     <ScrollViewer><StackPanel x:Name="Rows" Spacing="6"><StackPanel.ChildrenTransitions><TransitionCollection><AddDeleteThemeTransition/><RepositionThemeTransition/></TransitionCollection></StackPanel.ChildrenTransitions></StackPanel></ScrollViewer>
      <Border x:Name="Detail" Grid.Column="1" Width="340" Visibility="Collapsed" Padding="16" CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"><ScrollViewer><StackPanel x:Name="Details" Spacing="12"/></ScrollViewer></Border>
     </Grid>
     <ScrollViewer Grid.Row="1" x:Name="SettingsView" Visibility="Collapsed" Margin="0,16,0,0"><StackPanel x:Name="SettingsRows" Spacing="12" MaxWidth="760" HorizontalAlignment="Left"/></ScrollViewer>

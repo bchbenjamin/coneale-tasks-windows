@@ -10,6 +10,8 @@ public sealed partial class MainWindow : Window
     private List<JsonObject> tasks=[];
     private JsonObject details=new();
     private List<string> labels=[];
+    private string renderedState="";
+    private Dictionary<string,string> legacyLabels=new();
     private string view="Inbox";
     private bool busy;
     private readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(15)};
@@ -32,11 +34,11 @@ public sealed partial class MainWindow : Window
     private void Error(string message){Notice.Title="Coneale Tasks";Notice.Message=message;Notice.Severity=InfoBarSeverity.Warning;Notice.IsOpen=true;}
     private async Task Run(Func<Task> action)
     {
-        if(busy)return;busy=true;Progress.Visibility=Visibility.Visible;Connect.IsEnabled=false;Notice.IsOpen=false;
+        if(busy)return;busy=true;Progress.Visibility=Visibility.Visible;ConnectButton.IsEnabled=false;Notice.IsOpen=false;
         try{await action();}catch(ArgumentException){Error("Check the workspace URL, device key or task fields.");}
         catch(HttpRequestException e){Error(e.StatusCode is {} code?$"Workspace request failed ({(int)code}). Verify the device grant and backend version.":"Could not reach your workspace.");}
         catch(Exception){Error("The operation failed. Try again.");}
-        finally{busy=false;Progress.Visibility=Visibility.Collapsed;Connect.IsEnabled=true;}
+        finally{busy=false;Progress.Visibility=Visibility.Collapsed;ConnectButton.IsEnabled=true;}
     }
     private async void Connect_Click(object sender,RoutedEventArgs e)=>await Run(()=>Pair(Connection.Parse(Server.Text,DeviceKey.Password)));
     private async Task Pair(Connection connection)
@@ -49,10 +51,17 @@ public sealed partial class MainWindow : Window
     {
         if(client==null)return;var next=await client.Tasks();var info=(await client.Request("/api/organization/details"))!.AsObject();
         var lists=(await client.Request("/api/organization/lists"))!.AsArray();
-        tasks=next;details=info;
-        labels=lists.Select(x=>S(x,"name")).Concat(details.SelectMany(x=>(x.Value?["labels"] as JsonArray??new JsonArray()).Select(v=>v?.ToString()??""))).Where(x=>x!=""&&x!="General").Distinct().Order().ToList();
+        var state=System.Text.Json.JsonSerializer.Serialize(next)+info.ToJsonString()+lists.ToJsonString();
+        if(state==renderedState){Status.Text=$"{tasks.Count} tasks · Synced {DateTime.Now:t}";return;}
+        renderedState=state;tasks=next;details=info;
+        legacyLabels=lists.OfType<JsonObject>().ToDictionary(x=>S(x,"id"),x=>S(x,"name"));
+        var nextLabels=lists.Select(x=>S(x,"name")).Concat(details.SelectMany(x=>(x.Value?["labels"] as JsonArray??new JsonArray()).Select(v=>v?.ToString()??""))).Where(x=>x!=""&&x!="General").Distinct().Order().ToList();
+        if(!labels.SequenceEqual(nextLabels)){
+        labels=nextLabels;
         foreach(var item in Nav.MenuItems.OfType<NavigationViewItem>().Where(x=>x.Tag?.ToString()?.StartsWith("label:")==true).ToArray())Nav.MenuItems.Remove(item);
-        foreach(var label in labels)Nav.MenuItems.Add(new NavigationViewItem{Content=label,Tag="label:"+label,Icon=new SymbolIcon(Symbol.Tag)});
+        foreach(var label in labels)Nav.MenuItems.Add(new NavigationViewItem{Content=label,Tag="label:"+label,Icon=new FontIcon{Glyph="\uE8EC"}});
+        if(view.StartsWith("label:"))Nav.SelectedItem=Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(x=>x.Tag?.ToString()==view)??Nav.MenuItems[0];
+        }
         Render();Status.Text=$"{tasks.Count} tasks · Synced {DateTime.Now:t}";
     }
     private async void NavigationChanged(NavigationView sender,NavigationViewSelectionChangedEventArgs args)
@@ -74,7 +83,7 @@ public sealed partial class MainWindow : Window
         return tasks.Where(t=>{
             var state=S(t,"status");var due=S(t,"deadline");var title=S(t,"title");var data=details[S(t,"id")];
             bool match=view switch{"Completed"=>state=="COMPLETED","AI review"=>state=="VERIFY","My Day"=>state=="PENDING"&&due==today,"Important"=>state=="PENDING"&&S(t,"priority")=="HIGH","Planned"=>state=="PENDING"&&due!="",_=>state=="PENDING"};
-            if(view.StartsWith("label:"))match&=(data?["labels"] as JsonArray)?.Any(l=>l?.ToString()==view[6..])==true;
+            if(view.StartsWith("label:"))match&=((data?["labels"] as JsonArray)?.Any(l=>l?.ToString()==view[6..])==true||legacyLabels.GetValueOrDefault(S(data,"listId"))==view[6..]);
             return match&&(title+" "+S(data,"description")).Contains(Search.Text,StringComparison.OrdinalIgnoreCase);
         });
     }
@@ -89,8 +98,8 @@ public sealed partial class MainWindow : Window
             line.Children.Add(check);
             var summary=new StackPanel{Spacing=4};summary.Children.Add(Text(S(task,"title"),16));summary.Children.Add(Text(string.Join(" · ",new[]{S(task,"deadline"),S(task,"priority")}.Where(s=>s!="")),12));
             var open=Action("",()=>ShowDetails(task));open.Content=summary;open.HorizontalAlignment=HorizontalAlignment.Stretch;open.HorizontalContentAlignment=HorizontalAlignment.Left;Grid.SetColumn(open,1);line.Children.Add(open);
-            var more=Action("⋯",()=>ShowDetails(task));Grid.SetColumn(more,2);line.Children.Add(more);
-            var card=new Border{CornerRadius=new CornerRadius(10),Padding=new Thickness(8),Child=line,Background=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]};Rows.Children.Add(card);
+            var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};if(state=="VERIFY"){actions.Children.Add(Action("Yes, completed",()=>Transition(task,"COMPLETED")));actions.Children.Add(Action("Not done",()=>Transition(task,"PENDING")));}actions.Children.Add(Action("⋯",()=>ShowDetails(task)));Grid.SetColumn(actions,2);line.Children.Add(actions);
+            var card=new Border{CornerRadius=new CornerRadius(10),Padding=new Thickness(8),Child=line,BorderThickness=new Thickness(1),BorderBrush=new SolidColorBrush(Windows.UI.Color.FromArgb(45,128,128,128))};Rows.Children.Add(card);
         }
         if(Rows.Children.Count==0)Rows.Children.Add(Text("No tasks match this view.",16));
     }
@@ -117,7 +126,7 @@ public sealed partial class MainWindow : Window
     private async void New_Click(object sender,RoutedEventArgs e)=>await Run(()=>Edit(null));
     private async Task Edit(JsonObject? task)
     {
-        var id=S(task,"id");var data=(details[id]?.DeepClone() as JsonObject)??new JsonObject{["listId"]="general",["labels"]=new JsonArray(),["subtasks"]=new JsonArray(),["zone"]=TimeZoneInfo.Local.Id};
+        var id=S(task,"id");var data=(details[id]?.DeepClone() as JsonObject)??new JsonObject{["listId"]="general",["labels"]=new JsonArray(),["subtasks"]=new JsonArray(),["zone"]=TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id,out var zone)?zone:"UTC"};
         var title=new TextBox{Header="Title",Text=S(task,"title")};
         var due=new TextBox{Header="Deadline (YYYY-MM-DD)",Text=S(task,"deadline")};
         var desc=new TextBox{Header="Description",Text=S(data,"description"),AcceptsReturn=true,TextWrapping=TextWrapping.Wrap};
@@ -136,7 +145,7 @@ public sealed partial class MainWindow : Window
     private async Task RenderSettings()
     {
         SettingsRows.Children.Clear();SettingsRows.Children.Add(Text("Workspace connection",20));SettingsRows.Children.Add(Text(client!.Connection.Server));
-        SettingsRows.Children.Add(Action("Disconnect device",async()=>{if(await Confirm("Disconnect this device?")){timer.Stop();DeviceStorage.Clear();client?.Dispose();client=null;tasks=[];details=new();Rows.Children.Clear();Details.Children.Clear();Nav.Visibility=Visibility.Collapsed;Pairing.Visibility=Visibility.Visible;}}));
+        SettingsRows.Children.Add(Action("Disconnect device",async()=>{if(await Confirm("Disconnect this device?")){timer.Stop();DeviceStorage.Clear();client?.Dispose();client=null;tasks=[];details=new();renderedState="";Rows.Children.Clear();Details.Children.Clear();Nav.Visibility=Visibility.Collapsed;Pairing.Visibility=Visibility.Visible;}}));
         SettingsRows.Children.Add(Text("Synchronization",20));
         var schedule=(await client.Request("/api/sync-settings"))!.AsObject();
         var enabled=new ToggleSwitch{Header="Automatic message sync",IsOn=schedule["enabled"]?.GetValue<bool>()==true};
